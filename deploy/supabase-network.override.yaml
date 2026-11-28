@@ -1,0 +1,23 @@
+services:
+  api-gw:
+    ports: !reset []
+    networks:
+      default: {}
+      museum-edge: {}
+
+  supavisor:
+    ports: !override
+      - "127.0.0.1:${POSTGRES_PORT}:5432"
+      - "127.0.0.1:${POOLER_PROXY_PORT_TRANSACTION}:6543"
+
+  functions:
+    environment:
+      MICROSOFT_TENANT_ID: ${MICROSOFT_TENANT_ID:-}
+      MICROSOFT_CLIENT_ID: ${MICROSOFT_CLIENT_ID:-}
+      MICROSOFT_CLIENT_SECRET: ${MICROSOFT_CLIENT_SECRET:-}
+      MICROSOFT_SENDER_EMAIL: ${MICROSOFT_SENDER_EMAIL:-}
+
+networks:
+  default: {}
+  museum-edge:
+    external: true
