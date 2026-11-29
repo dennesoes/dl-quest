@@ -15,10 +15,10 @@ docker network create museum-edge
 Clone this repository on the host. The Compose build creates the app image locally from this checkout:
 
 ```sh
-sudo git clone --branch main https://github.com/dennesoes/dl-quest.git /srv/dl-quest
+sudo git clone https://github.com/dennesoes/dl-quest.git /srv/dl-quest
 ```
 
-The commands below use `/srv/dl-quest` as the repository path. To deploy a different branch, replace `main` with its branch name.
+This clones the repository's default branch. The commands below use `/srv/dl-quest` as the repository path.
 
 ## 2. Install self-hosted Supabase
 
