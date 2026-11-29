@@ -12,8 +12,8 @@ Mobile-first museum quest platform for Museum de Locht. The internal repository 
 1. Install dependencies with `npm install`.
 2. Copy `.env.example` to `.env`.
 3. Start Supabase with `npm run supabase:start`.
-4. Set `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` in `.env` to the local `API URL` and `anon key` reported by `npm run supabase:status`.
-5. Run `docker compose up` and open <http://127.0.0.1:5173>. Compose installs the locked npm dependencies in its container and serves the app with hot reload; the Supabase backend remains managed by the Supabase CLI.
+4. Copy the local `API URL` and `anon key` from `npm run supabase:status` into `.env` if they differ from the defaults.
+5. Start the web app with `npm run dev` and open the URL printed by Vite.
 
 The public experience is presented under Museum de Locht branding. Administrators manage quests, private image/audio media, Vimeo videos, QR codes, and date-filtered aggregate analytics. Visitors can enter a quest code, start or resume a family session, discover locations, answer unlocked challenges, and receive earned badges and a final profile character. Completed families can download a personalized PDF diploma and optionally email it through a configured Microsoft 365 mailbox.
 
@@ -23,7 +23,7 @@ To sign into the local admin, create a user in Supabase Studio and grant that us
 
 The initial schema, RLS rules, sample starter content, and relationship notes are in [docs/data-model.md](docs/data-model.md). After changing migrations, regenerate `src/lib/database.types.ts` from the local schema with `npx supabase gen types typescript --local --schema public` and save the output to that file.
 
-Stop the app with `docker compose down` and the local backend with `npm run supabase:stop`.
+To stop the local backend, run `npm run supabase:stop`.
 
 ## Configuration and security
 
