@@ -12,6 +12,14 @@ Create the shared internal network:
 docker network create museum-edge
 ```
 
+Clone this repository on the host. The Compose build creates the app image locally from this checkout:
+
+```sh
+sudo git clone --branch main https://github.com/dennesoes/dl-quest.git /srv/dl-quest
+```
+
+The commands below use `/srv/dl-quest` as the repository path. To deploy a different branch, replace `main` with its branch name.
+
 ## 2. Install self-hosted Supabase
 
 Use the official release tag and installation files; do not build a private fork of the Supabase stack in this repository. The current guide shows `self-hosted/v0.8.5`; check the [official Docker guide](https://supabase.com/docs/guides/self-hosting/docker) for the latest compatible release before installing or upgrading.
@@ -44,7 +52,7 @@ From `/srv/museum-supabase`, start the official Compose project with this reposi
 ```sh
 docker compose \
   -f docker-compose.yml \
-  -f /path/to/dl-quest/deploy/supabase-network.override.yaml \
+  -f /srv/dl-quest/deploy/supabase-network.override.yaml \
   up -d --wait
 ```
 
@@ -54,11 +62,11 @@ Copy the visitor function into the official function volume and restart the Edge
 
 ```sh
 sudo mkdir -p /srv/museum-supabase/volumes/functions/visitor
-sudo cp -a /path/to/dl-quest/supabase/functions/visitor/. /srv/museum-supabase/volumes/functions/visitor/
+sudo cp -a /srv/dl-quest/supabase/functions/visitor/. /srv/museum-supabase/volumes/functions/visitor/
 cd /srv/museum-supabase
 docker compose \
   -f docker-compose.yml \
-  -f /path/to/dl-quest/deploy/supabase-network.override.yaml \
+  -f /srv/dl-quest/deploy/supabase-network.override.yaml \
   restart functions
 ```
 
@@ -79,13 +87,14 @@ The CLI supports `db push --db-url` for self-hosted databases and records applie
 
 ## 5. Build and start the app and HTTPS proxy
 
-In this repository:
+Create the app's environment file from the checked-in template:
 
 ```sh
+cd /srv/dl-quest
 cp deploy/.env.example deploy/.env
 ```
 
-Set `APP_DOMAIN`, `API_DOMAIN`, `VITE_SUPABASE_URL`, and `VITE_SUPABASE_ANON_KEY` in `deploy/.env`. The key is public browser configuration; never set `SERVICE_ROLE_KEY` or Microsoft credentials here.
+Set `APP_DOMAIN`, `API_DOMAIN`, `VITE_SUPABASE_URL`, and `VITE_SUPABASE_ANON_KEY` in `deploy/.env`. Use the hostnames configured for Supabase above, and provide the project's anon/publishable key. This key is public browser configuration; never set `SERVICE_ROLE_KEY` or Microsoft credentials here.
 
 Start the web app and Caddy:
 
@@ -96,6 +105,17 @@ docker compose up -d --build
 ```
 
 Caddy obtains and renews TLS certificates automatically after both DNS records resolve and ports 80/443 are reachable. Only Caddy publishes host ports. Nginx serves the Vite SPA, uses a health endpoint, applies security headers and caches fingerprinted assets. Studio is on the Supabase hostname and protected by the generated Studio credentials; additionally restrict administrative access at the network or identity-proxy layer before launch.
+
+To deploy a reviewed update, fetch the intended revision and rebuild the app:
+
+```sh
+cd /srv/dl-quest
+sudo git -C /srv/dl-quest pull --ff-only
+cd deploy
+docker compose up -d --build
+```
+
+Review and apply any new database migrations and update the visitor Edge Function as described above before directing visitors to a release that depends on them.
 
 ## Backups and recovery
 
