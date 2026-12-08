@@ -142,7 +142,7 @@ export function DashboardPage() {
       <div className="admin-panel analytics-filters">
         <label>{adminNl.fromDate}<input type="date" value={fromDate} max={toDate || undefined} onChange={(event) => setFromDate(event.target.value)} /></label>
         <label>{adminNl.toDate}<input type="date" value={toDate} min={fromDate || undefined} max={museumDate(new Date())} onChange={(event) => setToDate(event.target.value)} /></label>
-        <label>{adminNl.questFilter}<select value={questFilter} onChange={(event) => { setQuestFilter(event.target.value); setChallengeFilter(all) }}><option value={all}>{adminNl.allQuests}</option>{metadata?.quests.map((quest) => <option key={quest.id} value={quest.id}>{metadata.questTitleById.get(quest.id) ?? questLabel(quest)}</option>)}</select></label>
+        <label>{adminNl.questFilter}<select value={questFilter} onChange={(event) => { setQuestFilter(event.target.value); setChallengeFilter(all) }}><option value={all}>{adminNl.allQuests}</option>{metadata?.quests.map((quest) => <option key={quest.id} value={quest.id}>{metadata.questTitleById.get(quest.id) ?? adminNl.questTitle}</option>)}</select></label>
         <label>{adminNl.challengeFilter}<select value={challengeFilter} onChange={(event) => setChallengeFilter(event.target.value)}><option value={all}>{adminNl.allChallenges}</option>{challengeOptions.map((challenge) => <option key={challenge.id} value={challenge.id}>{challenge.label}</option>)}</select></label>
         <label>{adminNl.badgeCategoryFilter}<select value={badgeFilter} onChange={(event) => setBadgeFilter(event.target.value)}><option value={all}>{adminNl.allCategories}</option>{badgeCategories.map((category) => <option key={category.value} value={category.value}>{category.label}</option>)}</select></label>
       </div>
@@ -239,7 +239,7 @@ export function DashboardPage() {
     const currentVersionByQuest = new Map((questsResult.data ?? []).map((quest) => [quest.id, quest.current_published_version_id]))
     const questTitleById = new Map((questsResult.data ?? []).map((quest) => {
       const currentVersionId = currentVersionByQuest.get(quest.id)
-      return [quest.id, currentVersionId ? questTitleByVersion.get(currentVersionId) ?? quest.quest_key : quest.quest_key] as const
+      return [quest.id, currentVersionId ? questTitleByVersion.get(currentVersionId) || adminNl.questTitle : adminNl.questTitle] as const
     }))
     return {
       quests: questsResult.data ?? [], versions, questTitleByVersion, challengeOptions,
@@ -359,5 +359,3 @@ function museumDate(date: Date) {
   const values = Object.fromEntries(parts.map((part) => [part.type, part.value]))
   return `${values.year}-${values.month}-${values.day}`
 }
-
-function questLabel(quest: Quest) { return quest.quest_key }

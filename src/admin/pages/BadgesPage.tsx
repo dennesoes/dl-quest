@@ -4,14 +4,14 @@ import { Check, Edit3, Plus, RotateCw } from 'lucide-react'
 import type { Enums, Tables } from '../../lib/database.types'
 import { adminNl } from '../../i18n/nl'
 import { getSupabaseClient } from '../../lib/supabase'
-import { slugify } from '../utils'
+import { uniqueSlug } from '../utils'
 import { MediaAssetField } from '../MediaAssetField'
 
 type Badge = Tables<'badges'>
 type Version = Tables<'badge_versions'>
 type Translation = Tables<'badge_translations'>
 type Entry = Badge & { versions: (Version & { translation?: Translation })[] }
-type Editor = { badgeId?: string; versionId?: string; key: string; category: Enums<'badge_category'>; name: string; description: string; active: boolean; imageMediaId: string | null }
+type Editor = { badgeId?: string; versionId?: string; category: Enums<'badge_category'>; name: string; description: string; active: boolean; imageMediaId: string | null }
 const categories: { value: Enums<'badge_category'>; label: string }[] = [
   { value: 'challenge', label: adminNl.challengeBadge }, { value: 'location', label: adminNl.locationBadge },
   { value: 'quest_completion', label: adminNl.questCompletionBadge }, { value: 'special', label: adminNl.specialBadge },
@@ -48,10 +48,10 @@ export function BadgesPage() {
   }
   useEffect(() => { void load() }, [])
 
-  function newBadge() { setEditor({ key: '', category: 'challenge', name: '', description: '', active: true, imageMediaId: null }); setError(''); setNotice('') }
+  function newBadge() { setEditor({ category: 'challenge', name: '', description: '', active: true, imageMediaId: null }); setError(''); setNotice('') }
   async function editDraft(badge: Entry, version: Version & { translation?: Translation }) {
     const translation = version.translation ?? (await getSupabaseClient().from('badge_translations').select('*').eq('badge_version_id', version.id).eq('language_code', 'nl').maybeSingle()).data
-    setEditor({ badgeId: badge.id, versionId: version.id, key: badge.badge_key, category: badge.category, name: translation?.name ?? '', description: translation?.description ?? '', active: badge.is_active, imageMediaId: version.image_media_id })
+    setEditor({ badgeId: badge.id, versionId: version.id, category: badge.category, name: translation?.name ?? '', description: translation?.description ?? '', active: badge.is_active, imageMediaId: version.image_media_id })
     setError(''); setNotice('')
   }
 
@@ -72,7 +72,7 @@ export function BadgesPage() {
     try {
       const { data: user } = await client.auth.getUser()
       if (!badgeId) {
-        const { data, error: insertError } = await client.from('badges').insert({ badge_key: editor.key || slugify(editor.name), category: editor.category, is_active: editor.active }).select('id').single()
+        const { data, error: insertError } = await client.from('badges').insert({ badge_key: uniqueSlug(editor.name, items.map((item) => item.badge_key)), category: editor.category, is_active: editor.active }).select('id').single()
         if (insertError) throw insertError
         badgeId = data.id
         const { data: version, error: versionError } = await client.from('badge_versions').insert({ badge_id: badgeId, version_number: 1, image_media_id: editor.imageMediaId, created_by: user.user?.id }).select('id').single()
@@ -105,7 +105,6 @@ export function BadgesPage() {
     {error && <p className="notice notice-error" role="alert">{error}</p>}{notice && <p className="notice notice-success" role="status">{notice}</p>}
     {editor && <form className="admin-panel admin-form-grid" onSubmit={save}>
       <div className="panel-heading"><h2>{editor.versionId ? adminNl.editDraft : adminNl.newBadge}</h2></div>
-      {!editor.badgeId && <label>{adminNl.badgeKey}<input required pattern="[a-z0-9][a-z0-9-]{1,63}" value={editor.key} placeholder={slugify(editor.name)} onChange={(e) => setEditor({ ...editor, key: e.target.value })} /></label>}
       {!editor.badgeId ? <label>{adminNl.badgeCategory}<select value={editor.category} onChange={(e) => setEditor({ ...editor, category: e.target.value as Enums<'badge_category'> })}>{categories.map((category) => <option key={category.value} value={category.value}>{category.label}</option>)}</select></label> : <p className="muted-copy">{adminNl.badgeCategory}: {categoryName(editor.category)}</p>}
       <label>{adminNl.badgeName}<input required maxLength={120} value={editor.name} onChange={(e) => setEditor({ ...editor, name: e.target.value })} /></label>
       <label>{adminNl.badgeDescription}<textarea rows={3} value={editor.description} onChange={(e) => setEditor({ ...editor, description: e.target.value })} /></label>

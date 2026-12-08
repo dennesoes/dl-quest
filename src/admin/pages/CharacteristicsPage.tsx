@@ -4,10 +4,10 @@ import { Check, Plus } from 'lucide-react'
 import type { Tables } from '../../lib/database.types'
 import { adminNl } from '../../i18n/nl'
 import { getSupabaseClient } from '../../lib/supabase'
-import { slugify } from '../utils'
+import { uniqueSlug } from '../utils'
 
 type Characteristic = Tables<'characteristics'> & { name: string; description: string }
-type Editor = { id?: string; key: string; name: string; description: string; order: string; active: boolean }
+type Editor = { id?: string; name: string; description: string; order: string; active: boolean }
 
 export function CharacteristicsPage() {
   const [items, setItems] = useState<Characteristic[]>([])
@@ -34,8 +34,8 @@ export function CharacteristicsPage() {
   useEffect(() => { void load() }, [])
 
   function edit(item?: Characteristic) {
-    setEditor(item ? { id: item.id, key: item.characteristic_key, name: item.name, description: item.description, order: String(item.display_order), active: item.is_active }
-      : { key: '', name: '', description: '', order: String(items.length + 1), active: true })
+    setEditor(item ? { id: item.id, name: item.name, description: item.description, order: String(item.display_order), active: item.is_active }
+      : { name: '', description: '', order: String(items.length + 1), active: true })
     setError('')
     setNotice('')
   }
@@ -52,7 +52,7 @@ export function CharacteristicsPage() {
         const { error: updateError } = await client.from('characteristics').update({ is_active: editor.active, display_order: Number(editor.order) }).eq('id', id)
         if (updateError) throw updateError
       } else {
-        const { data, error: insertError } = await client.from('characteristics').insert({ characteristic_key: editor.key || slugify(editor.name), display_order: Number(editor.order), is_active: editor.active }).select('id').single()
+        const { data, error: insertError } = await client.from('characteristics').insert({ characteristic_key: uniqueSlug(editor.name, items.map((item) => item.characteristic_key)), display_order: Number(editor.order), is_active: editor.active }).select('id').single()
         if (insertError) throw insertError
         id = data.id
       }
@@ -70,7 +70,6 @@ export function CharacteristicsPage() {
     {error && <p className="notice notice-error" role="alert">{error}</p>}{notice && <p className="notice notice-success" role="status">{notice}</p>}
     {editor && <form className="admin-panel admin-form-grid" onSubmit={save}>
       <div className="panel-heading"><h2>{editor.id ? adminNl.editDraft : adminNl.newCharacteristic}</h2></div>
-      {!editor.id && <label>{adminNl.characteristicKey}<input required pattern="[a-z0-9][a-z0-9-]{1,63}" value={editor.key} placeholder={slugify(editor.name)} onChange={(e) => setEditor({ ...editor, key: e.target.value })} /></label>}
       <label>{adminNl.characteristicName}<input required maxLength={100} value={editor.name} onChange={(e) => setEditor({ ...editor, name: e.target.value })} /></label>
       <label>{adminNl.characteristicDescription}<textarea rows={3} value={editor.description} onChange={(e) => setEditor({ ...editor, description: e.target.value })} /></label>
       <div className="form-two-column"><label>{adminNl.characteristicOrder}<input type="number" min="0" value={editor.order} onChange={(e) => setEditor({ ...editor, order: e.target.value })} /></label><label className="check-line"><input type="checkbox" checked={editor.active} onChange={(e) => setEditor({ ...editor, active: e.target.checked })} />{adminNl.active}</label></div>
