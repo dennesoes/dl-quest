@@ -112,6 +112,8 @@ footer a, .text-link { color: var(--green); text-underline-offset: 3px; }
 .button-primary:hover:not(:disabled) { background: #3c5738; }
 .button-secondary { border-color: #d4dfce; background: #edf2e9; color: #355532; }
 .button-secondary:hover:not(:disabled) { background: #e2ebdc; }
+.button-danger { border-color: #a52a21; background: #a52a21; color: white; }
+.button-danger:hover:not(:disabled) { background: #84211a; }
 .button-quiet { border-color: #e5ddcf; background: transparent; color: #554a3e; }
 .button-quiet:hover:not(:disabled) { background: #f5f0e7; }
 .button-small { min-height: 32px; padding: 6px 9px; font-size: 12px; }

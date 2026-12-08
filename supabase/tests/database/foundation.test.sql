@@ -1,5 +1,5 @@
 begin;
-select plan(64);
+select plan(68);
 
 select ok(
   not exists (
@@ -53,6 +53,22 @@ insert into public.quest_access_codes (quest_id, access_code)
 values ('20000000-0000-4000-8000-000000000001', '1920');
 insert into public.quest_versions (id, quest_id, version_number)
 values ('30000000-0000-4000-8000-000000000001', '20000000-0000-4000-8000-000000000001', 1);
+insert into public.quests (id, quest_key)
+values ('20000000-0000-4000-8000-000000000002', 'editable-quest');
+insert into public.quest_versions (id, quest_id, version_number)
+values ('30000000-0000-4000-8000-000000000002', '20000000-0000-4000-8000-000000000002', 1);
+insert into public.quest_version_translations (quest_version_id, language_code, title)
+values ('30000000-0000-4000-8000-000000000002', 'nl', 'Bewerkbare quest');
+insert into public.quest_version_profile_rules (quest_version_id, profile_character_version_id, is_fallback)
+select '30000000-0000-4000-8000-000000000002', v.id, true
+from public.profile_character_versions v
+join public.profile_characters c on c.id = v.profile_character_id
+where c.character_key = 'resourceful-farmer' and v.version_number = 1;
+update public.quest_versions
+set status = 'published', published_at = now()
+where id = '30000000-0000-4000-8000-000000000002';
+update public.quests set is_published = true, current_published_version_id = '30000000-0000-4000-8000-000000000002'
+where id = '20000000-0000-4000-8000-000000000002';
 select ok(
   (select allow_qr and not allow_manual from public.quest_access_settings
    where quest_id = '20000000-0000-4000-8000-000000000001')
@@ -148,6 +164,28 @@ select throws_ok(
 
 set local request.jwt.claim.sub = '10000000-0000-4000-8000-000000000003';
 set local request.jwt.claims = '{"sub":"10000000-0000-4000-8000-000000000003","role":"authenticated","is_anonymous":false}';
+select lives_ok(
+  $$select public.duplicate_quest_version('30000000-0000-4000-8000-000000000002')$$,
+  'administrator can create a draft from the current published quest version'
+);
+select ok(
+  exists (
+    select 1 from public.quest_versions v
+    join public.quest_version_translations t on t.quest_version_id = v.id
+    join public.quest_version_profile_rules r on r.quest_version_id = v.id and r.is_fallback
+    where v.quest_id = '20000000-0000-4000-8000-000000000002'
+      and v.version_number = 2 and v.status = 'draft' and t.title = 'Bewerkbare quest'
+  ),
+  'the copied quest version keeps its translation and fallback profile'
+);
+select lives_ok(
+  $$delete from public.quests where id = '20000000-0000-4000-8000-000000000002'$$,
+  'administrator can delete a quest with published versions'
+);
+select ok(
+  not exists (select 1 from public.quests where id = '20000000-0000-4000-8000-000000000002'),
+  'deleting a quest removes its published versions'
+);
 select lives_ok(
   $$select public.duplicate_quest('20000000-0000-4000-8000-000000000001', 'duplicated-quest', 'clone-1920')$$,
   'administrator can duplicate a quest'
