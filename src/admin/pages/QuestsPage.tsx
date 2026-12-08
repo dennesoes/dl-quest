@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import type { FormEvent } from 'react'
-import { Check, Copy, Edit3, Eye, Plus, X } from 'lucide-react'
+import { Check, Copy, Edit3, Eye, Plus, RotateCw, Trash2, X } from 'lucide-react'
 import type { Tables, Enums } from '../../lib/database.types'
 import { adminNl } from '../../i18n/nl'
 import { getSupabaseClient } from '../../lib/supabase'
@@ -58,6 +58,9 @@ export function QuestsPage() {
   const [characteristics, setCharacteristics] = useState<(Tables<'characteristics'> & { name: string })[]>([])
   const [form, setForm] = useState<QuestForm | null>(null)
   const [duplicate, setDuplicate] = useState<{ questId: string; name: string; accessCode: string } | null>(null)
+  const [deleteTarget, setDeleteTarget] = useState<{ id: string; title: string } | null>(null)
+  const [deleteError, setDeleteError] = useState('')
+  const [deleting, setDeleting] = useState(false)
   const [preview, setPreview] = useState<Preview | null>(null)
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
@@ -129,6 +132,7 @@ export function QuestsPage() {
   useEffect(() => { void load() }, [])
 
   const locationLabel = useMemo(() => new Map(locations.map((item) => [item.id, item.label])), [locations])
+  const challengeLabel = useMemo(() => new Map(challenges.map((item) => [item.id, item.label])), [challenges])
   function toggleLocation(id: string) {
     setForm((current) => current ? ({ ...current, locationIds: current.locationIds.includes(id) ? current.locationIds.filter((value) => value !== id) : [...current.locationIds, id] }) : current)
   }
@@ -151,7 +155,7 @@ export function QuestsPage() {
     setForm((current) => current ? { ...current, badgeConfigs: current.badgeConfigs.map((item) => item.badgeVersionId === badgeVersionId ? { ...item, conditions: item.conditions.map((condition, conditionIndex) => conditionIndex === index ? { ...condition, ...changes } : condition) } : item) } : current)
   }
 
-  async function editDraft(quest: QuestEntry, version: QuestVersion) {
+  async function editDraft(quest: QuestEntry, version: QuestVersion): Promise<boolean> {
     const client = getSupabaseClient()
     const [settingsResult, codeResult, locationsResult, challengesResult, profileResult, translationResult, badgeLinksResult] = await Promise.all([
       client.from('quest_access_settings').select('*').eq('quest_id', quest.id).maybeSingle(),
@@ -164,7 +168,7 @@ export function QuestsPage() {
     ])
     if ([settingsResult, codeResult, locationsResult, challengesResult, profileResult, translationResult, badgeLinksResult].some((result) => result.error)) {
       setError(adminNl.loadError)
-      return
+      return false
     }
     const locationIds = (locationsResult.data ?? []).map((row) => row.location_version_id)
     const challengeIds = (challengesResult.data ?? []).map((row) => row.challenge_version_id)
@@ -172,7 +176,7 @@ export function QuestsPage() {
     const groupResult = badgeLinkIds.length ? await client.from('badge_condition_groups').select('id,quest_version_badge_id,match_mode').in('quest_version_badge_id', badgeLinkIds) : { data: [], error: null }
     const groupIds = (groupResult.data ?? []).map((row) => row.id)
     const conditionResult = groupIds.length ? await client.from('badge_conditions').select('*').in('condition_group_id', groupIds) : { data: [], error: null }
-    if (groupResult.error || conditionResult.error) { setError(adminNl.loadError); return }
+    if (groupResult.error || conditionResult.error) { setError(adminNl.loadError); return false }
     const groupsByBadge = new Map<string, NonNullable<typeof groupResult.data>>()
     for (const group of groupResult.data ?? []) groupsByBadge.set(group.quest_version_badge_id, [...(groupsByBadge.get(group.quest_version_badge_id) ?? []), group])
     const conditionsByGroup = new Map<string, NonNullable<typeof conditionResult.data>>()
@@ -204,6 +208,7 @@ export function QuestsPage() {
     })
     setError('')
     setNotice('')
+    return true
   }
 
   async function createQuest(event: FormEvent<HTMLFormElement>) {
@@ -375,6 +380,41 @@ export function QuestsPage() {
     else { setNotice(adminNl.questPublished); await load() }
   }
 
+  async function editAsNewVersion(quest: QuestEntry, version: QuestVersion) {
+    setError('')
+    setNotice('')
+    const { data: versionId, error: copyError } = await getSupabaseClient().rpc('duplicate_quest_version', { _quest_version_id: version.id })
+    if (copyError || !versionId) {
+      setError(copyError?.message ?? adminNl.saveError)
+      return
+    }
+    const nextVersion = Math.max(...quest.versions.map((item) => item.version_number), 0) + 1
+    const opened = await editDraft(quest, { ...version, id: versionId, version_number: nextVersion, status: 'draft' })
+    if (!opened) return
+    setNotice(adminNl.questVersionCopied)
+    await load()
+  }
+
+  async function deleteQuest() {
+    if (!deleteTarget) return
+    setDeleteError('')
+    setDeleting(true)
+    try {
+      const { error: deleteResult } = await getSupabaseClient().from('quests').delete().eq('id', deleteTarget.id)
+      if (deleteResult) {
+        setDeleteError(deleteResult.message)
+        return
+      }
+      setDeleteTarget(null)
+      setNotice(adminNl.questDeleted)
+      await load()
+    } catch (caught) {
+      setDeleteError(caught instanceof Error ? caught.message : adminNl.saveError)
+    } finally {
+      setDeleting(false)
+    }
+  }
+
   async function unpublish(questId: string) {
     setError('')
     const { error: updateError } = await getSupabaseClient().from('quests').update({ is_published: false }).eq('id', questId)
@@ -406,19 +446,21 @@ export function QuestsPage() {
     const challengeVersionIds = (challengesResult.data ?? []).map((row) => row.challenge_version_id)
     const [locationTranslations, challengeTranslations] = await Promise.all([
       locationVersionIds.length
-        ? client.from('location_version_translations').select('name').eq('language_code', 'nl').in('location_version_id', locationVersionIds)
+        ? client.from('location_version_translations').select('location_version_id,name').eq('language_code', 'nl').in('location_version_id', locationVersionIds)
         : Promise.resolve({ data: [], error: null }),
       challengeVersionIds.length
-        ? client.from('challenge_translations').select('question').eq('language_code', 'nl').in('challenge_version_id', challengeVersionIds)
+        ? client.from('challenge_translations').select('challenge_version_id,question').eq('language_code', 'nl').in('challenge_version_id', challengeVersionIds)
         : Promise.resolve({ data: [], error: null }),
     ])
     if (locationTranslations.error || challengeTranslations.error) { setError(adminNl.loadError); return }
+    const locationNameById = new Map((locationTranslations.data ?? []).map((row) => [row.location_version_id, row.name]))
+    const challengeQuestionById = new Map((challengeTranslations.data ?? []).map((row) => [row.challenge_version_id, row.question]))
     setPreview({
       title: translationResult.data?.title ?? '',
       introduction: translationResult.data?.introduction ?? '',
       description: translationResult.data?.description ?? '',
-      locations: (locationTranslations.data ?? []).map((row) => row.name),
-      challenges: (challengeTranslations.data ?? []).map((row) => row.question),
+      locations: locationVersionIds.map((id) => locationNameById.get(id) ?? locationLabel.get(id) ?? adminNl.locationName),
+      challenges: challengeVersionIds.map((id) => challengeQuestionById.get(id) ?? challengeLabel.get(id) ?? adminNl.question),
     })
   }
 
@@ -505,6 +547,7 @@ export function QuestsPage() {
               <div className="content-list-title">
                 <div><h2>{quest.versions[0]?.translation?.title ?? quest.quest_key}</h2><code>{quest.quest_key}</code></div>
                 <span className={`status-badge ${quest.is_published ? 'status-published' : 'status-draft'}`}>{quest.is_published ? adminNl.available : adminNl.unavailable}</span>
+                <button className="icon-button" title={adminNl.deleteQuest} aria-label={adminNl.deleteQuest} onClick={() => { setDeleteTarget({ id: quest.id, title: quest.versions[0]?.translation?.title ?? quest.quest_key }); setDeleteError('') }}><Trash2 size={16} /></button>
               </div>
               <div className="version-list">
                 {quest.versions.map((version) => (
@@ -517,6 +560,7 @@ export function QuestsPage() {
                         <button className="icon-button" title={adminNl.editDraft} onClick={() => void editDraft(quest, version)}><Edit3 size={16} /></button>
                         <button className="button button-small button-secondary" onClick={() => void publish(version)}><Check size={15} />{adminNl.publish}</button>
                       </>}
+                      {quest.current_published_version_id === version.id && <button className="button button-small button-secondary" title={adminNl.editAsNewVersion} onClick={() => void editAsNewVersion(quest, version)}><RotateCw size={14} />{adminNl.editAsNewVersion}</button>}
                     </div>
                   </div>
                 ))}
@@ -534,12 +578,21 @@ export function QuestsPage() {
           <div className="form-actions"><button className="button button-primary">{adminNl.duplicate}</button><button type="button" className="button button-quiet" onClick={() => setDuplicate(null)}>{adminNl.cancel}</button></div>
         </form>
       </div>}
+      {deleteTarget && <div className="modal-backdrop" role="presentation" onMouseDown={(e) => { if (e.target === e.currentTarget && !deleting) setDeleteTarget(null) }}>
+        <section className="admin-modal" role="alertdialog" aria-modal="true" aria-labelledby="delete-quest-title">
+          <h2 id="delete-quest-title">{adminNl.deleteQuest}</h2>
+          <p>{adminNl.confirmDeleteQuest}</p>
+          <p><strong>{deleteTarget.title}</strong></p>
+          {deleteError && <p className="notice notice-error" role="alert">{deleteError}</p>}
+          <div className="form-actions"><button className="button button-danger" disabled={deleting} onClick={() => void deleteQuest()}>{deleting ? adminNl.deleting : adminNl.deleteQuest}</button><button className="button button-quiet" disabled={deleting} onClick={() => setDeleteTarget(null)}>{adminNl.cancel}</button></div>
+        </section>
+      </div>}
       {preview && <div className="modal-backdrop" role="presentation" onMouseDown={(e) => { if (e.target === e.currentTarget) setPreview(null) }}>
         <section className="admin-modal preview-modal" aria-labelledby="preview-title">
           <div className="panel-heading"><h2 id="preview-title">{adminNl.previewTitle}</h2><button className="icon-button" onClick={() => setPreview(null)} title={adminNl.close}><X size={18} /></button></div>
           <h3>{preview.title}</h3><p>{preview.introduction}</p><p>{preview.description}</p>
-          <h4>{adminNl.participatingLocations}</h4><ul>{preview.locations.map((name, i) => <li key={`${name}-${i}`}>{name}</li>)}</ul>
-          <h4>{adminNl.selectedChallenges}</h4><ol>{preview.challenges.map((question, i) => <li key={`${question}-${i}`}>{question}</li>)}</ol>
+          <h4>{adminNl.participatingLocations}</h4>{preview.locations.length ? <ul>{preview.locations.map((name, i) => <li key={`${name}-${i}`}>{name}</li>)}</ul> : <p className="muted-copy">{adminNl.previewNoLocations}</p>}
+          <h4>{adminNl.selectedChallenges}</h4>{preview.challenges.length ? <ol>{preview.challenges.map((question, i) => <li key={`${question}-${i}`}>{question}</li>)}</ol> : <p className="muted-copy">{adminNl.previewNoChallenges}</p>}
           <p className="muted-copy">{adminNl.preview} · {adminNl.noStats}</p>
         </section>
       </div>}

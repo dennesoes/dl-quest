@@ -1258,6 +1258,9 @@ isOneToOne: false
 "duplicate_quest":
 { Args: { "_new_access_code"?: string,"_new_quest_key": string,"_source_quest_id": string }; Returns: string
                            },
+"duplicate_quest_version":
+{ Args: { "_quest_version_id": string }; Returns: string
+                           },
 "is_session_complete":
 { Args: { "_session_id": string }; Returns: boolean
                            },
