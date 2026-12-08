@@ -4,13 +4,13 @@ import { Check, Edit3, Plus, RotateCw } from 'lucide-react'
 import type { Tables } from '../../lib/database.types'
 import { adminNl } from '../../i18n/nl'
 import { getSupabaseClient } from '../../lib/supabase'
-import { slugify } from '../utils'
+import { uniqueSlug } from '../utils'
 import { MediaAssetField } from '../MediaAssetField'
 
 type Character = Tables<'profile_characters'>
 type Version = Tables<'profile_character_versions'>
 type RuleDraft = { weight: string; minimum: string }
-type Editor = { characterId?: string; versionId?: string; key: string; title: string; description: string; priority: string; active: boolean; fallback: boolean; illustrationMediaId: string | null; rules: Record<string, RuleDraft> }
+type Editor = { characterId?: string; versionId?: string; title: string; description: string; priority: string; active: boolean; fallback: boolean; illustrationMediaId: string | null; rules: Record<string, RuleDraft> }
 type Entry = Character & { versions: (Version & { title: string })[] }
 
 export function ProfileCharactersPage() {
@@ -47,13 +47,13 @@ export function ProfileCharactersPage() {
       versionsByCharacter.set(version.profile_character_id, list)
     }
     setItems((charactersResult.data ?? []).map((row) => ({ ...row, versions: versionsByCharacter.get(row.id) ?? [] })))
-    setCharacteristics((traitsResult.data ?? []).map((row) => ({ ...row, name: charNames.get(row.id) ?? row.characteristic_key })))
+    setCharacteristics((traitsResult.data ?? []).map((row) => ({ ...row, name: charNames.get(row.id) || adminNl.characteristicName })))
     setLoading(false)
   }
   useEffect(() => { void load() }, [])
 
   function blankRules() { return Object.fromEntries(characteristics.map((item) => [item.id, { weight: '0', minimum: '' }])) }
-  function startNew() { setEditor({ key: '', title: '', description: '', priority: '0', active: true, fallback: false, illustrationMediaId: null, rules: blankRules() }); setError(''); setNotice('') }
+  function startNew() { setEditor({ title: '', description: '', priority: '0', active: true, fallback: false, illustrationMediaId: null, rules: blankRules() }); setError(''); setNotice('') }
 
   async function editDraft(character: Entry, version: Version & { title: string }) {
     const client = getSupabaseClient()
@@ -64,7 +64,7 @@ export function ProfileCharactersPage() {
     if (translation.error || rules.error) { setError(adminNl.loadError); return }
     const ruleMap = blankRules()
     for (const rule of rules.data ?? []) ruleMap[rule.characteristic_id] = { weight: String(rule.weight), minimum: rule.minimum_normalized_score?.toString() ?? '' }
-    setEditor({ characterId: character.id, versionId: version.id, key: character.character_key, title: translation.data?.title ?? '', description: translation.data?.description ?? '', priority: String(version.display_priority), active: character.is_active, fallback: version.is_fallback, illustrationMediaId: version.illustration_media_id, rules: ruleMap })
+    setEditor({ characterId: character.id, versionId: version.id, title: translation.data?.title ?? '', description: translation.data?.description ?? '', priority: String(version.display_priority), active: character.is_active, fallback: version.is_fallback, illustrationMediaId: version.illustration_media_id, rules: ruleMap })
     setError(''); setNotice('')
   }
 
@@ -87,7 +87,7 @@ export function ProfileCharactersPage() {
     try {
       const { data: user } = await client.auth.getUser()
       if (!characterId) {
-        const { data, error: baseError } = await client.from('profile_characters').insert({ character_key: editor.key || slugify(editor.title) }).select('id').single()
+        const { data, error: baseError } = await client.from('profile_characters').insert({ character_key: uniqueSlug(editor.title, items.map((item) => item.character_key)) }).select('id').single()
         if (baseError) throw baseError
         characterId = data.id
         const { data: version, error: versionError } = await client.from('profile_character_versions').insert({ profile_character_id: characterId, version_number: 1, display_priority: Number(editor.priority), is_fallback: editor.fallback, illustration_media_id: editor.illustrationMediaId, created_by: user.user?.id }).select('id').single()
@@ -131,7 +131,6 @@ export function ProfileCharactersPage() {
     {error && <p className="notice notice-error" role="alert">{error}</p>}{notice && <p className="notice notice-success" role="status">{notice}</p>}
     {editor && <form className="admin-panel admin-form-grid" onSubmit={save}>
       <div className="panel-heading"><h2>{editor.versionId ? adminNl.editDraft : adminNl.newProfile}</h2></div>
-      {!editor.characterId && <label>{adminNl.profileKey}<input required pattern="[a-z0-9][a-z0-9-]{1,63}" value={editor.key} placeholder={slugify(editor.title)} onChange={(e) => setEditor({ ...editor, key: e.target.value })} /></label>}
       <label>{adminNl.profileTitle}<input required maxLength={160} value={editor.title} onChange={(e) => setEditor({ ...editor, title: e.target.value })} /></label>
       <label>{adminNl.profileDescription}<textarea rows={3} value={editor.description} onChange={(e) => setEditor({ ...editor, description: e.target.value })} /></label>
       <MediaAssetField kind="image" label={adminNl.profileIllustration} mediaId={editor.illustrationMediaId} onChange={(illustrationMediaId) => setEditor({ ...editor, illustrationMediaId })} />

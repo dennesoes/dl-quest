@@ -4,7 +4,7 @@ import { Check, Edit3, Plus, RotateCw, Trash2 } from 'lucide-react'
 import type { Tables } from '../../lib/database.types'
 import { adminNl } from '../../i18n/nl'
 import { getSupabaseClient } from '../../lib/supabase'
-import { slugify } from '../utils'
+import { uniqueSlug } from '../utils'
 import { MediaAssetField } from '../MediaAssetField'
 
 type LocationRow = Tables<'museum_locations'>
@@ -15,14 +15,13 @@ type LocationEntry = LocationRow & { versions: (LocationVersion & { translation?
 type DraftForm = {
   locationId?: string
   versionId?: string
-  locationKey: string
   name: string
   description: string
   historicalBackground: string
   imageMediaId: string | null
 }
 
-const emptyForm: DraftForm = { locationKey: '', name: '', description: '', historicalBackground: '', imageMediaId: null }
+const emptyForm: DraftForm = { name: '', description: '', historicalBackground: '', imageMediaId: null }
 
 export function LocationsPage() {
   const [items, setItems] = useState<LocationEntry[]>([])
@@ -74,7 +73,7 @@ export function LocationsPage() {
   async function openVersion(item: LocationEntry, version: LocationVersion & { translation?: LocationTranslation }) {
     const translation = version.translation
     setForm({
-      locationId: item.id, versionId: version.id, locationKey: item.location_key,
+      locationId: item.id, versionId: version.id,
       name: translation?.name ?? '', description: translation?.description ?? '',
       historicalBackground: translation?.historical_background ?? '',
       imageMediaId: version.image_media_id,
@@ -88,7 +87,7 @@ export function LocationsPage() {
     if (requestError || !data) { setError(requestError?.message ?? adminNl.saveError); return }
     const { data: copy } = await getSupabaseClient().from('location_version_translations').select('*').eq('location_version_id', version.id).eq('language_code', 'nl').maybeSingle()
     setForm({
-      locationId: item.id, versionId: data, locationKey: item.location_key,
+      locationId: item.id, versionId: data,
       name: copy?.name ?? '', description: copy?.description ?? '',
       historicalBackground: copy?.historical_background ?? '',
       imageMediaId: version.image_media_id,
@@ -116,7 +115,7 @@ export function LocationsPage() {
       } else {
         const { data: userData } = await client.auth.getUser()
         const { data: location, error: locationError } = await client.from('museum_locations').insert({
-          location_key: form.locationKey || slugify(form.name), created_by: userData.user?.id,
+          location_key: uniqueSlug(form.name, items.map((item) => item.location_key)), created_by: userData.user?.id,
         }).select('id').single()
         if (locationError) throw locationError
         const { data: version, error: versionError } = await client.from('location_versions').insert({
@@ -183,9 +182,6 @@ export function LocationsPage() {
       {form && (
         <form className="admin-panel admin-form-grid" onSubmit={save}>
           <div className="panel-heading"><h2>{form.versionId ? adminNl.editDraft : adminNl.createLocation}</h2></div>
-          {!form.locationId && <>
-            <label>{adminNl.locationKey}<input required pattern="[a-z0-9][a-z0-9-]{1,63}" value={form.locationKey} onChange={(e) => updateForm('locationKey', e.target.value)} placeholder={slugify(form.name)} /></label>
-          </>}
           <label>{adminNl.locationName}<input required maxLength={160} value={form.name} onChange={(e) => updateForm('name', e.target.value)} /></label>
           <label>{adminNl.description}<textarea rows={3} value={form.description} onChange={(e) => updateForm('description', e.target.value)} /></label>
           <label>{adminNl.historicalBackground}<textarea rows={4} value={form.historicalBackground} onChange={(e) => updateForm('historicalBackground', e.target.value)} /></label>

@@ -4,7 +4,7 @@ import { Check, Copy, Edit3, Eye, Plus, X } from 'lucide-react'
 import type { Tables, Enums } from '../../lib/database.types'
 import { adminNl } from '../../i18n/nl'
 import { getSupabaseClient } from '../../lib/supabase'
-import { slugify } from '../utils'
+import { uniqueSlug } from '../utils'
 import { MediaAssetField } from '../MediaAssetField'
 
 type Quest = Tables<'quests'>
@@ -22,7 +22,6 @@ type QuestEntry = Quest & { versions: (QuestVersion & { translation?: QuestTrans
 type QuestForm = {
   questId?: string
   versionId?: string
-  questKey: string
   title: string
   description: string
   introduction: string
@@ -44,7 +43,7 @@ type QuestForm = {
 type Preview = { title: string; introduction: string; description: string; locations: string[]; challenges: string[] }
 
 const emptyForm: QuestForm = {
-  questKey: '', title: '', description: '', introduction: '', instructions: '', accessCode: '',
+  title: '', description: '', introduction: '', instructions: '', accessCode: '',
   allowQr: true, allowManual: true, duration: '', coverMediaId: null, locationIds: [], challengeIds: [],
   optionalChallengeIds: [], profileIds: [], badgeConfigs: [], challengeLocations: {}, progression: 'free', fallbackProfileId: '',
 }
@@ -58,7 +57,7 @@ export function QuestsPage() {
   const [badgeChoices, setBadgeChoices] = useState<BadgeChoice[]>([])
   const [characteristics, setCharacteristics] = useState<(Tables<'characteristics'> & { name: string })[]>([])
   const [form, setForm] = useState<QuestForm | null>(null)
-  const [duplicate, setDuplicate] = useState<{ questId: string; key: string; accessCode: string } | null>(null)
+  const [duplicate, setDuplicate] = useState<{ questId: string; name: string; accessCode: string } | null>(null)
   const [preview, setPreview] = useState<Preview | null>(null)
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
@@ -94,9 +93,9 @@ export function QuestsPage() {
       versionIds.length
         ? client.from('quest_version_translations').select('*').eq('language_code', 'nl').in('quest_version_id', versionIds)
         : Promise.resolve({ data: [], error: null }),
-      buildLabels(client, (locationVersions.data ?? []).map((row) => ({ id: row.id, parentId: row.location_id })), 'location'),
-      buildLabels(client, (challengeVersions.data ?? []).map((row) => ({ id: row.id, parentId: row.challenge_id })), 'challenge'),
-      buildLabels(client, (profileVersions.data ?? []).map((row) => ({ id: row.id, parentId: row.profile_character_id })), 'profile'),
+      buildLabels(client, (locationVersions.data ?? []).map((row) => ({ id: row.id })), 'location'),
+      buildLabels(client, (challengeVersions.data ?? []).map((row) => ({ id: row.id })), 'challenge'),
+      buildLabels(client, (profileVersions.data ?? []).map((row) => ({ id: row.id })), 'profile'),
       profileVersionIds.length ? client.from('profile_character_rules').select('profile_character_version_id,characteristic_id,weight,minimum_normalized_score').in('profile_character_version_id', profileVersionIds) : Promise.resolve({ data: [], error: null }),
       (badgeVersions.data ?? []).length ? client.from('badge_translations').select('badge_version_id,name').eq('language_code', 'nl').in('badge_version_id', (badgeVersions.data ?? []).map((row) => row.id)) : Promise.resolve({ data: [], error: null }),
       (characteristicsResult.data ?? []).length ? client.from('characteristic_translations').select('characteristic_id,name').eq('language_code', 'nl').in('characteristic_id', (characteristicsResult.data ?? []).map((row) => row.id)) : Promise.resolve({ data: [], error: null }),
@@ -121,9 +120,9 @@ export function QuestsPage() {
     setProfileRules(profileRuleResult.data ?? [])
     const badgeBaseMap = new Map((badgeBases.data ?? []).map((row) => [row.id, row]))
     const badgeNameMap = new Map((badgeTranslations.data ?? []).map((row) => [row.badge_version_id, row.name]))
-    setBadgeChoices((badgeVersions.data ?? []).filter((row) => badgeBaseMap.has(row.badge_id)).map((row) => ({ id: row.id, label: badgeNameMap.get(row.id) ?? badgeBaseMap.get(row.badge_id)!.badge_key, category: badgeBaseMap.get(row.badge_id)!.category })))
+    setBadgeChoices((badgeVersions.data ?? []).filter((row) => badgeBaseMap.has(row.badge_id)).map((row) => ({ id: row.id, label: badgeNameMap.get(row.id) || adminNl.badgeName, category: badgeBaseMap.get(row.badge_id)!.category })))
     const characteristicNameMap = new Map((characteristicTranslations.data ?? []).map((row) => [row.characteristic_id, row.name]))
-    setCharacteristics((characteristicsResult.data ?? []).map((row) => ({ ...row, name: characteristicNameMap.get(row.id) ?? row.characteristic_key })))
+    setCharacteristics((characteristicsResult.data ?? []).map((row) => ({ ...row, name: characteristicNameMap.get(row.id) || adminNl.characteristicName })))
     setLoading(false)
   }
 
@@ -185,7 +184,7 @@ export function QuestsPage() {
       (locationsResult.data ?? []).find((location) => location.id === row.quest_version_location_id)?.location_version_id ?? '',
     ]))
     setForm({
-      questId: quest.id, versionId: version.id, questKey: quest.quest_key,
+      questId: quest.id, versionId: version.id,
       title: translationResult.data?.title ?? '', description: translationResult.data?.description ?? '',
       introduction: translationResult.data?.introduction ?? '', instructions: translationResult.data?.starting_instructions ?? '',
       accessCode: codeResult.data?.access_code ?? '', allowQr: settingsResult.data?.allow_qr ?? true,
@@ -272,7 +271,7 @@ export function QuestsPage() {
         if (profileError) throw profileError
       } else {
         const { data: quest, error: questError } = await client.from('quests').insert({
-          quest_key: form.questKey || slugify(form.title), created_by: authData.user?.id,
+          quest_key: uniqueSlug(form.title, items.map((item) => item.quest_key)), created_by: authData.user?.id,
         }).select('id').single()
         if (questError) throw questError
         questId = quest.id
@@ -389,7 +388,7 @@ export function QuestsPage() {
     const code = duplicate.accessCode.trim().toLowerCase()
     if (!/^[a-z0-9][a-z0-9-]{2,31}$/.test(code)) { setError(adminNl.accessCodeError); return }
     const { error: duplicateError } = await getSupabaseClient().rpc('duplicate_quest', {
-      _source_quest_id: duplicate.questId, _new_quest_key: duplicate.key.trim(), _new_access_code: code || undefined,
+      _source_quest_id: duplicate.questId, _new_quest_key: uniqueSlug(duplicate.name, items.map((item) => item.quest_key)), _new_access_code: code || undefined,
     })
     if (duplicateError) setError(duplicateError.message)
     else { setDuplicate(null); setNotice(adminNl.questDuplicated); await load() }
@@ -435,7 +434,6 @@ export function QuestsPage() {
         <form className="admin-panel admin-form-grid" onSubmit={createQuest}>
           <div className="panel-heading"><h2>{form.questId ? adminNl.editDraft : adminNl.createQuest}</h2></div>
           <div className="form-two-column">
-            <label>{adminNl.questKey}<input required disabled={Boolean(form.questId)} pattern="[a-z0-9][a-z0-9-]{1,63}" value={form.questKey} placeholder={slugify(form.title)} onChange={(e) => setForm({ ...form, questKey: e.target.value })} /></label>
             <label>{adminNl.questTitle}<input required maxLength={160} value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} /></label>
             <label>{adminNl.questNumberOrWord}<input required minLength={3} maxLength={32} pattern="[a-zA-Z0-9][a-zA-Z0-9-]{2,31}" value={form.accessCode} onChange={(e) => setForm({ ...form, accessCode: e.target.value })} /></label>
             <label>{adminNl.estimatedMinutes}<input type="number" min="1" max="1440" value={form.duration} onChange={(e) => setForm({ ...form, duration: e.target.value })} /></label>
@@ -472,7 +470,7 @@ export function QuestsPage() {
             {badgeChoices.length === 0 ? <p className="muted-copy">{adminNl.noBadges}</p> : badgeChoices.map((badge) => {
               const config = form.badgeConfigs.find((item) => item.badgeVersionId === badge.id)
               return <div className="badge-config" key={badge.id}>
-                <label className="check-line"><input type="checkbox" checked={Boolean(config)} onChange={(e) => setForm({ ...form, badgeConfigs: e.target.checked ? [...form.badgeConfigs, { badgeVersionId: badge.id, matchMode: 'all', conditions: [emptyBadgeCondition()] }] : form.badgeConfigs.filter((item) => item.badgeVersionId !== badge.id) })} />{badge.label} <span className="muted-copy">{badge.category}</span></label>
+                <label className="check-line"><input type="checkbox" checked={Boolean(config)} onChange={(e) => setForm({ ...form, badgeConfigs: e.target.checked ? [...form.badgeConfigs, { badgeVersionId: badge.id, matchMode: 'all', conditions: [emptyBadgeCondition()] }] : form.badgeConfigs.filter((item) => item.badgeVersionId !== badge.id) })} />{badge.label} <span className="muted-copy">{badgeCategoryName(badge.category)}</span></label>
                 {config && <div className="badge-rule-fields">
                   <label>{adminNl.badgeGroupMode}<select value={config.matchMode} onChange={(e) => updateBadgeConfig(badge.id, { matchMode: e.target.value as 'all' | 'any' })}><option value="all">{adminNl.matchAllConditions}</option><option value="any">{adminNl.matchAnyCondition}</option></select></label>
                   {config.conditions.map((condition, conditionIndex) => <div className="badge-condition-editor" key={conditionIndex}>
@@ -481,8 +479,8 @@ export function QuestsPage() {
                         <option value="challenge_count">{adminNl.challengeCountCondition}</option><option value="location_count">{adminNl.locationCountCondition}</option><option value="all_required_challenges">{adminNl.allChallengesCondition}</option><option value="specific_challenge">{adminNl.specificChallengeCondition}</option><option value="specific_location">{adminNl.specificLocationCondition}</option><option value="characteristic_minimum">{adminNl.characteristicCondition}</option>
                       </select></label>
                       {(condition.conditionType === 'challenge_count' || condition.conditionType === 'location_count') && <label>{adminNl.targetCount}<input type="number" min="1" value={condition.targetCount} onChange={(e) => updateBadgeCondition(badge.id, conditionIndex, { targetCount: e.target.value })} /></label>}
-                      {condition.conditionType === 'specific_challenge' && <label>{adminNl.specificChallengeCondition}<select value={condition.challengeVersionId} onChange={(e) => updateBadgeCondition(badge.id, conditionIndex, { challengeVersionId: e.target.value })}><option value="">—</option>{form.challengeIds.map((id) => <option key={id} value={id}>{challenges.find((item) => item.id === id)?.label ?? id}</option>)}</select></label>}
-                      {condition.conditionType === 'specific_location' && <label>{adminNl.specificLocationCondition}<select value={condition.locationVersionId} onChange={(e) => updateBadgeCondition(badge.id, conditionIndex, { locationVersionId: e.target.value })}><option value="">—</option>{form.locationIds.map((id) => <option key={id} value={id}>{locationLabel.get(id) ?? id}</option>)}</select></label>}
+                      {condition.conditionType === 'specific_challenge' && <label>{adminNl.specificChallengeCondition}<select value={condition.challengeVersionId} onChange={(e) => updateBadgeCondition(badge.id, conditionIndex, { challengeVersionId: e.target.value })}><option value="">—</option>{form.challengeIds.map((id) => <option key={id} value={id}>{challenges.find((item) => item.id === id)?.label ?? adminNl.question}</option>)}</select></label>}
+                      {condition.conditionType === 'specific_location' && <label>{adminNl.specificLocationCondition}<select value={condition.locationVersionId} onChange={(e) => updateBadgeCondition(badge.id, conditionIndex, { locationVersionId: e.target.value })}><option value="">—</option>{form.locationIds.map((id) => <option key={id} value={id}>{locationLabel.get(id) ?? adminNl.locationName}</option>)}</select></label>}
                       {condition.conditionType === 'characteristic_minimum' && <><label>{adminNl.characteristicName}<select value={condition.characteristicId} onChange={(e) => updateBadgeCondition(badge.id, conditionIndex, { characteristicId: e.target.value })}><option value="">—</option>{characteristics.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label><label>{adminNl.minimumScore}<input type="number" min="0" step="0.1" value={condition.minimumScore} onChange={(e) => updateBadgeCondition(badge.id, conditionIndex, { minimumScore: e.target.value })} /></label></>}
                     </div>
                     {config.conditions.length > 1 && <button type="button" className="button button-quiet button-small" onClick={() => updateBadgeConfig(badge.id, { conditions: config.conditions.filter((_, i) => i !== conditionIndex) })}>{adminNl.remove}</button>}
@@ -514,7 +512,7 @@ export function QuestsPage() {
                     <span><span className={`status-dot status-${version.status}`} />{adminNl.version} {version.version_number} · {statusText(version.status)}{version.accessCode ? ` · ${version.accessCode}` : ''}</span>
                     <div className="row-actions">
                       <button className="icon-button" title={adminNl.preview} onClick={() => void showPreview(version)}><Eye size={16} /></button>
-                      <button className="icon-button" title={adminNl.duplicate} onClick={() => setDuplicate({ questId: quest.id, key: `${quest.quest_key}-kopie`, accessCode: '' })}><Copy size={16} /></button>
+                      <button className="icon-button" title={adminNl.duplicate} onClick={() => setDuplicate({ questId: quest.id, name: version.translation?.title || adminNl.questTitle, accessCode: '' })}><Copy size={16} /></button>
                       {version.status === 'draft' && <>
                         <button className="icon-button" title={adminNl.editDraft} onClick={() => void editDraft(quest, version)}><Edit3 size={16} /></button>
                         <button className="button button-small button-secondary" onClick={() => void publish(version)}><Check size={15} />{adminNl.publish}</button>
@@ -532,7 +530,6 @@ export function QuestsPage() {
       {duplicate && <div className="modal-backdrop" role="presentation" onMouseDown={(e) => { if (e.target === e.currentTarget) setDuplicate(null) }}>
         <form className="admin-modal admin-form-grid" onSubmit={duplicateQuest}>
           <h2>{adminNl.duplicateQuestTitle}</h2>
-          <label>{adminNl.duplicateQuestKey}<input required pattern="[a-z0-9][a-z0-9-]{1,63}" value={duplicate.key} onChange={(e) => setDuplicate({ ...duplicate, key: e.target.value })} /></label>
           <label>{adminNl.duplicateAccessCode}<input required minLength={3} maxLength={32} pattern="[a-zA-Z0-9][a-zA-Z0-9-]{2,31}" value={duplicate.accessCode} onChange={(e) => setDuplicate({ ...duplicate, accessCode: e.target.value })} /></label>
           <div className="form-actions"><button className="button button-primary">{adminNl.duplicate}</button><button type="button" className="button button-quiet" onClick={() => setDuplicate(null)}>{adminNl.cancel}</button></div>
         </form>
@@ -552,40 +549,34 @@ export function QuestsPage() {
 
 async function buildLabels(
   client: ReturnType<typeof getSupabaseClient>,
-  records: { id: string; parentId: string }[],
+  records: { id: string }[],
   kind: 'location' | 'challenge' | 'profile',
 ) {
   if (!records.length) return { data: [] as { id: string; label: string }[], error: null }
-  const parents = Array.from(new Set(records.map((record) => record.parentId)))
   if (kind === 'location') {
-    const [{ data: bases, error: baseError }, { data: translations, error: translationError }] = await Promise.all([
-      client.from('museum_locations').select('id,location_key').in('id', parents),
-      client.from('location_version_translations').select('location_version_id,name').eq('language_code', 'nl').in('location_version_id', records.map((record) => record.id)),
-    ])
-    const baseMap = new Map((bases ?? []).map((row) => [row.id, row.location_key]))
+    const { data: translations, error } = await client.from('location_version_translations').select('location_version_id,name').eq('language_code', 'nl').in('location_version_id', records.map((record) => record.id))
     const transMap = new Map((translations ?? []).map((row) => [row.location_version_id, row.name]))
-    return { data: records.map((record) => ({ id: record.id, label: transMap.get(record.id) ?? baseMap.get(record.parentId) ?? '' })), error: baseError ?? translationError }
+    return { data: records.map((record) => ({ id: record.id, label: transMap.get(record.id) || adminNl.locationName })), error }
   }
   if (kind === 'challenge') {
-    const [{ data: bases, error: baseError }, { data: translations, error: translationError }] = await Promise.all([
-      client.from('challenges').select('id,challenge_key').in('id', parents),
-      client.from('challenge_translations').select('challenge_version_id,question').eq('language_code', 'nl').in('challenge_version_id', records.map((record) => record.id)),
-    ])
-    const baseMap = new Map((bases ?? []).map((row) => [row.id, row.challenge_key]))
+    const { data: translations, error } = await client.from('challenge_translations').select('challenge_version_id,question').eq('language_code', 'nl').in('challenge_version_id', records.map((record) => record.id))
     const transMap = new Map((translations ?? []).map((row) => [row.challenge_version_id, row.question]))
-    return { data: records.map((record) => ({ id: record.id, label: transMap.get(record.id) ?? baseMap.get(record.parentId) ?? '' })), error: baseError ?? translationError }
+    return { data: records.map((record) => ({ id: record.id, label: transMap.get(record.id) || adminNl.question })), error }
   }
-  const [{ data: bases, error: baseError }, { data: translations, error: translationError }] = await Promise.all([
-    client.from('profile_characters').select('id,character_key').in('id', parents),
-    client.from('profile_character_translations').select('profile_character_version_id,title').eq('language_code', 'nl').in('profile_character_version_id', records.map((record) => record.id)),
-  ])
-  const baseMap = new Map((bases ?? []).map((row) => [row.id, row.character_key]))
+  const { data: translations, error } = await client.from('profile_character_translations').select('profile_character_version_id,title').eq('language_code', 'nl').in('profile_character_version_id', records.map((record) => record.id))
   const transMap = new Map((translations ?? []).map((row) => [row.profile_character_version_id, row.title]))
-  return { data: records.map((record) => ({ id: record.id, label: transMap.get(record.id) ?? baseMap.get(record.parentId) ?? '' })), error: baseError ?? translationError }
+  return { data: records.map((record) => ({ id: record.id, label: transMap.get(record.id) || adminNl.profileTitle })), error }
 }
 
 function statusText(status: string) {
   if (status === 'published') return adminNl.published
   if (status === 'archived') return adminNl.archived
   return adminNl.draft
+}
+
+function badgeCategoryName(category: Enums<'badge_category'>) {
+  if (category === 'challenge') return adminNl.challengeBadge
+  if (category === 'location') return adminNl.locationBadge
+  if (category === 'quest_completion') return adminNl.questCompletionBadge
+  return adminNl.specialBadge
 }

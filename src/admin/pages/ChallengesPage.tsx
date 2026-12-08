@@ -4,7 +4,7 @@ import { Check, Edit3, Plus, RotateCw, Trash2 } from 'lucide-react'
 import type { Tables, Enums } from '../../lib/database.types'
 import { adminNl } from '../../i18n/nl'
 import { getSupabaseClient } from '../../lib/supabase'
-import { slugify } from '../utils'
+import { slugify, uniqueSlug } from '../utils'
 import { MediaAssetField } from '../MediaAssetField'
 
 type Challenge = Tables<'challenges'>
@@ -15,7 +15,6 @@ type AnswerDraft = { label: string; feedback: string; isCorrect: boolean | null;
 type Editor = {
   challengeId?: string
   challengeVersionId?: string
-  challengeKey: string
   type: Enums<'challenge_type'>
   question: string
   introduction: string
@@ -77,7 +76,7 @@ export function ChallengesPage() {
       versionsByChallenge.set(version.challenge_id, group)
     }
     setItems((challengesResult.data ?? []).map((challenge) => ({ ...challenge, versions: versionsByChallenge.get(challenge.id) ?? [] })))
-    setCharacteristics((characteristicsResult.data ?? []).map((item) => ({ ...item, name: charName.get(item.id) ?? item.characteristic_key })))
+    setCharacteristics((characteristicsResult.data ?? []).map((item) => ({ ...item, name: charName.get(item.id) || adminNl.characteristicName })))
     setLoading(false)
   }
 
@@ -86,7 +85,7 @@ export function ChallengesPage() {
   function startNew() {
     const type: Enums<'challenge_type'> = 'multiple_choice'
     setCorrectIndex(0)
-    setEditor({ challengeKey: '', type, question: '', introduction: '', explanation: '', imageMediaId: null, audioMediaId: null, videoMediaId: null, videoUrl: '', answers: [emptyAnswer(), emptyAnswer()] })
+    setEditor({ type, question: '', introduction: '', explanation: '', imageMediaId: null, audioMediaId: null, videoMediaId: null, videoUrl: '', answers: [emptyAnswer(), emptyAnswer()] })
     setError('')
     setNotice('')
   }
@@ -128,7 +127,7 @@ export function ChallengesPage() {
     const videoMediaId = videoAsset?.id ?? null
     const videoUrl = videoAsset?.vimeo_video_id ? `https://vimeo.com/${videoAsset.vimeo_video_id}${videoAsset.vimeo_privacy_hash ? `/${videoAsset.vimeo_privacy_hash}` : ''}` : ''
     setEditor({
-      challengeId: item.id, challengeVersionId: version.id, challengeKey: item.challenge_key,
+      challengeId: item.id, challengeVersionId: version.id,
       type: version.challenge_type, question: translationResult.data?.question ?? '',
       introduction: translationResult.data?.introduction ?? '',
       explanation: translationResult.data?.historical_explanation ?? '',
@@ -201,7 +200,7 @@ export function ChallengesPage() {
       const { data: userData } = await client.auth.getUser()
       if (!challengeId) {
         const { data: challenge, error: createError } = await client.from('challenges').insert({
-          challenge_key: editor.challengeKey || slugify(editor.question), created_by: userData.user?.id,
+          challenge_key: uniqueSlug(editor.question, items.map((item) => item.challenge_key)), created_by: userData.user?.id,
         }).select('id').single()
         if (createError) throw createError
         challengeId = challenge.id
@@ -299,7 +298,6 @@ export function ChallengesPage() {
       {editor && (
         <form className="admin-panel admin-form-grid" onSubmit={save}>
           <div className="panel-heading"><h2>{editor.challengeVersionId ? adminNl.editDraft : adminNl.createChallenge}</h2></div>
-          {!editor.challengeId && <label>{adminNl.challengeKey}<input required pattern="[a-z0-9][a-z0-9-]{1,63}" value={editor.challengeKey} placeholder={slugify(editor.question)} onChange={(e) => setEditor({ ...editor, challengeKey: e.target.value })} /></label>}
           <label>{adminNl.challengeType}
             <select value={editor.type} onChange={(e) => changeType(e.target.value as Enums<'challenge_type'>)}>
               <option value="multiple_choice">{adminNl.multipleChoice}</option><option value="dilemma">{adminNl.dilemma}</option><option value="true_false">{adminNl.trueFalse}</option>
