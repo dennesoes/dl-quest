@@ -30,6 +30,14 @@
   font-display: swap;
 }
 
+@font-face {
+  font-family: "Open Sans";
+  src: url("/fonts/open-sans-bold.ttf") format("truetype");
+  font-style: normal;
+  font-weight: 800;
+  font-display: swap;
+}
+
 :root {
   font-family: "Open Sans", Arial, sans-serif;
   color: #513325;
@@ -440,15 +448,12 @@ textarea,
   font-family: "Open Sans", Arial, sans-serif !important;
 }
 
-h1, h2, h3,
-.page-heading h1,
-.panel-heading h2,
-.content-list-title h2,
-.metric-card strong,
-.qr-preview h2 {
-  font-family: "Bray Notes", "Trebuchet MS", cursive !important;
-  font-weight: 400 !important;
-  letter-spacing: 0 !important;
+.admin-app h1,
+.admin-app h2,
+.admin-app h3 {
+  font-family: "Open Sans", Arial, sans-serif !important;
+  font-weight: 800 !important;
+  letter-spacing: -.02em !important;
 }
 
 body { color: var(--brand-brown); background: #f6f3e8; }
