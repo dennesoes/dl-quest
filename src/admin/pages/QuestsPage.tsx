@@ -1,11 +1,12 @@
-import { useEffect, useMemo, useState } from 'react'
-import type { FormEvent } from 'react'
-import { Check, Copy, Edit3, Eye, Plus, RotateCw, Trash2, X } from 'lucide-react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import type { ChangeEvent, FormEvent } from 'react'
+import { Check, Copy, Download, Edit3, Eye, Plus, RotateCw, Trash2, Upload, X } from 'lucide-react'
 import type { Tables, Enums } from '../../lib/database.types'
 import { adminNl } from '../../i18n/nl'
 import { getSupabaseClient } from '../../lib/supabase'
-import { uniqueSlug } from '../utils'
+import { slugify, uniqueSlug } from '../utils'
 import { MediaAssetField } from '../MediaAssetField'
+import { exportQuestPackage, importQuestPackage, parseQuestPackage } from '../questPackage'
 
 type Quest = Tables<'quests'>
 type QuestVersion = Tables<'quest_versions'>
@@ -64,8 +65,10 @@ export function QuestsPage() {
   const [preview, setPreview] = useState<Preview | null>(null)
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
+  const [importing, setImporting] = useState(false)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
+  const importInput = useRef<HTMLInputElement>(null)
 
   async function load() {
     setLoading(true)
@@ -434,6 +437,46 @@ export function QuestsPage() {
     else { setDuplicate(null); setNotice(adminNl.questDuplicated); await load() }
   }
 
+  async function exportVersion(quest: QuestEntry, version: QuestVersion) {
+    setError('')
+    try {
+      const pack = await exportQuestPackage(getSupabaseClient(), quest.id, version.id)
+      const blob = new Blob([`${JSON.stringify(pack, null, 2)}\n`], { type: 'application/json' })
+      const url = URL.createObjectURL(blob)
+      const link = document.createElement('a')
+      link.href = url
+      link.download = `quest-${slugify(quest.quest_key)}-v${version.version_number}.json`
+      link.click()
+      window.setTimeout(() => URL.revokeObjectURL(url), 0)
+      setNotice(adminNl.questPackageExported)
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : adminNl.questPackageExportError)
+    }
+  }
+
+  async function importPackage(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0]
+    event.target.value = ''
+    if (!file) return
+    if (file.size > 5 * 1024 * 1024) {
+      setError(adminNl.questPackageTooLarge)
+      return
+    }
+    setImporting(true)
+    setError('')
+    setNotice('')
+    try {
+      const pack = parseQuestPackage(JSON.parse(await file.text()))
+      const result = await importQuestPackage(getSupabaseClient(), pack, profiles, profileRules)
+      await load()
+      setNotice(`${adminNl.questPackageImported} ${adminNl.importedAccessCode}: ${result.accessCode}`)
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : adminNl.questPackageImportError)
+    } finally {
+      setImporting(false)
+    }
+  }
+
   async function showPreview(version: QuestVersion) {
     const client = getSupabaseClient()
     const [translationResult, locationsResult, challengesResult] = await Promise.all([
@@ -468,8 +511,13 @@ export function QuestsPage() {
     <section className="admin-page-content">
       <div className="page-heading">
         <div><p className="eyebrow">Museum de Locht</p><h1>{adminNl.quests}</h1></div>
-        <button className="button button-primary" onClick={() => { setForm({ ...emptyForm, profileIds: profiles.map((profile) => profile.id) }); setError(''); setNotice('') }}><Plus size={17} aria-hidden="true" />{adminNl.createQuest}</button>
+        <div className="row-actions">
+          <input ref={importInput} type="file" accept="application/json,.json" hidden onChange={(event) => void importPackage(event)} />
+          <button className="button button-secondary" disabled={loading || importing} onClick={() => importInput.current?.click()}><Upload size={16} aria-hidden="true" />{importing ? adminNl.importingQuestPackage : adminNl.importQuestPackage}</button>
+          <button className="button button-primary" onClick={() => { setForm({ ...emptyForm, profileIds: profiles.map((profile) => profile.id) }); setError(''); setNotice('') }}><Plus size={17} aria-hidden="true" />{adminNl.createQuest}</button>
+        </div>
       </div>
+      <p className="muted-copy">{adminNl.questPackageLimitations}</p>
       {error && <p className="notice notice-error" role="alert">{error}</p>}
       {notice && <p className="notice notice-success" role="status">{notice}</p>}
       {form && (
@@ -555,6 +603,7 @@ export function QuestsPage() {
                     <span><span className={`status-dot status-${version.status}`} />{adminNl.version} {version.version_number} · {statusText(version.status)}{version.accessCode ? ` · ${version.accessCode}` : ''}</span>
                     <div className="row-actions">
                       <button className="icon-button" title={adminNl.preview} onClick={() => void showPreview(version)}><Eye size={16} /></button>
+                      <button className="icon-button" title={adminNl.exportQuestPackage} aria-label={`${adminNl.exportQuestPackage}: ${version.translation?.title ?? quest.quest_key}`} onClick={() => void exportVersion(quest, version)}><Download size={16} /></button>
                       <button className="icon-button" title={adminNl.duplicate} onClick={() => setDuplicate({ questId: quest.id, name: version.translation?.title || adminNl.questTitle, accessCode: '' })}><Copy size={16} /></button>
                       {version.status === 'draft' && <>
                         <button className="icon-button" title={adminNl.editDraft} onClick={() => void editDraft(quest, version)}><Edit3 size={16} /></button>
