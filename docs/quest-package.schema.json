@@ -1,0 +1,136 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:dl-quest:quest-package:1",
+  "title": "DL Quest package",
+  "description": "Portable Dutch quest content accepted by the admin import and export tools.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["format", "version", "languageCode", "quest"],
+  "properties": {
+    "format": { "const": "dl-quest" },
+    "version": { "const": 1 },
+    "languageCode": { "const": "nl" },
+    "quest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "key",
+        "title",
+        "description",
+        "introduction",
+        "startingInstructions",
+        "accessCode",
+        "allowQr",
+        "allowManual",
+        "estimatedDurationMinutes",
+        "locations",
+        "challenges"
+      ],
+      "properties": {
+        "key": { "$ref": "#/$defs/key" },
+        "title": { "type": "string", "maxLength": 500 },
+        "description": { "type": "string", "maxLength": 20000 },
+        "introduction": { "type": "string", "maxLength": 20000 },
+        "startingInstructions": { "type": "string", "maxLength": 20000 },
+        "accessCode": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 32,
+          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9-]{2,31}$"
+        },
+        "allowQr": { "type": "boolean" },
+        "allowManual": { "type": "boolean" },
+        "estimatedDurationMinutes": {
+          "type": ["integer", "null"],
+          "minimum": 1,
+          "maximum": 1440
+        },
+        "locations": {
+          "type": "array",
+          "maxItems": 100,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["key", "name", "description", "historicalBackground", "order"],
+            "properties": {
+              "key": { "$ref": "#/$defs/key" },
+              "name": { "type": "string", "maxLength": 500 },
+              "description": { "type": "string", "maxLength": 20000 },
+              "historicalBackground": { "type": "string", "maxLength": 20000 },
+              "order": { "type": "integer", "minimum": 1, "maximum": 100 }
+            }
+          }
+        },
+        "challenges": {
+          "type": "array",
+          "maxItems": 500,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "key",
+              "type",
+              "question",
+              "introduction",
+              "explanation",
+              "order",
+              "locationKey",
+              "mandatory",
+              "startsUnlocked",
+              "prerequisiteKeys",
+              "characteristicKeys",
+              "answers"
+            ],
+            "properties": {
+              "key": { "$ref": "#/$defs/key" },
+              "type": { "enum": ["multiple_choice", "true_false", "dilemma"] },
+              "question": { "type": "string", "maxLength": 20000 },
+              "introduction": { "type": "string", "maxLength": 20000 },
+              "explanation": { "type": "string", "maxLength": 20000 },
+              "order": { "type": "integer", "minimum": 1, "maximum": 500 },
+              "locationKey": { "type": ["string", "null"], "maxLength": 120 },
+              "mandatory": { "type": "boolean" },
+              "startsUnlocked": { "type": "boolean" },
+              "prerequisiteKeys": {
+                "type": "array",
+                "maxItems": 500,
+                "items": { "$ref": "#/$defs/key" },
+                "uniqueItems": true
+              },
+              "characteristicKeys": {
+                "type": "array",
+                "maxItems": 100,
+                "items": { "$ref": "#/$defs/key" },
+                "uniqueItems": true
+              },
+              "answers": {
+                "type": "array",
+                "minItems": 2,
+                "maxItems": 20,
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["key", "label", "feedback", "isCorrect", "points", "characteristicScores"],
+                  "properties": {
+                    "key": { "$ref": "#/$defs/key" },
+                    "label": { "type": "string", "maxLength": 2000 },
+                    "feedback": { "type": "string", "maxLength": 5000 },
+                    "isCorrect": { "type": ["boolean", "null"] },
+                    "points": { "type": "integer", "minimum": 0, "maximum": 1000000 },
+                    "characteristicScores": {
+                      "type": "object",
+                      "additionalProperties": { "type": "integer", "minimum": 0, "maximum": 3 }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "key": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-z0-9][a-z0-9-]*$" }
+  }
+}
