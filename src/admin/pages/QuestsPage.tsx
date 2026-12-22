@@ -656,17 +656,20 @@ async function buildLabels(
 ) {
   if (!records.length) return { data: [] as { id: string; label: string }[], error: null }
   if (kind === 'location') {
-    const { data: translations, error } = await client.from('location_version_translations').select('location_version_id,name').eq('language_code', 'nl').in('location_version_id', records.map((record) => record.id))
-    const transMap = new Map((translations ?? []).map((row) => [row.location_version_id, row.name]))
+    const { data: translations, error } = await client.from('location_version_translations').select('location_version_id,language_code,name').in('location_version_id', records.map((record) => record.id))
+    const transMap = new Map<string, string>()
+    for (const row of translations ?? []) if (row.name.trim() && (row.language_code === 'nl' || !transMap.has(row.location_version_id))) transMap.set(row.location_version_id, row.name)
     return { data: records.map((record) => ({ id: record.id, label: transMap.get(record.id) || adminNl.locationName })), error }
   }
   if (kind === 'challenge') {
-    const { data: translations, error } = await client.from('challenge_translations').select('challenge_version_id,question').eq('language_code', 'nl').in('challenge_version_id', records.map((record) => record.id))
-    const transMap = new Map((translations ?? []).map((row) => [row.challenge_version_id, row.question]))
+    const { data: translations, error } = await client.from('challenge_translations').select('challenge_version_id,language_code,question').in('challenge_version_id', records.map((record) => record.id))
+    const transMap = new Map<string, string>()
+    for (const row of translations ?? []) if (row.question.trim() && (row.language_code === 'nl' || !transMap.has(row.challenge_version_id))) transMap.set(row.challenge_version_id, row.question)
     return { data: records.map((record) => ({ id: record.id, label: transMap.get(record.id) || adminNl.question })), error }
   }
-  const { data: translations, error } = await client.from('profile_character_translations').select('profile_character_version_id,title').eq('language_code', 'nl').in('profile_character_version_id', records.map((record) => record.id))
-  const transMap = new Map((translations ?? []).map((row) => [row.profile_character_version_id, row.title]))
+  const { data: translations, error } = await client.from('profile_character_translations').select('profile_character_version_id,language_code,title').in('profile_character_version_id', records.map((record) => record.id))
+  const transMap = new Map<string, string>()
+  for (const row of translations ?? []) if (row.title.trim() && (row.language_code === 'nl' || !transMap.has(row.profile_character_version_id))) transMap.set(row.profile_character_version_id, row.title)
   return { data: records.map((record) => ({ id: record.id, label: transMap.get(record.id) || adminNl.profileTitle })), error }
 }
 
